@@ -1,88 +1,17 @@
-# Lab: Build a Database MCP Server with FastMCP and SQLite
+# SQLite Lab MCP Server
 
-## Goal
-
-Build a Model Context Protocol (MCP) server using FastMCP that exposes a small database through:
+FastMCP + SQLite reference implementation for Day 26. This project exposes three MCP tools:
 
 - `search`
 - `insert`
 - `aggregate`
 
-You must also expose the database schema as an MCP resource, test the server with Inspector or equivalent tooling, and show the server working from at least one MCP client.
-
-## Learning Outcomes
-
-By the end of this lab, students should be able to:
-
-- explain what MCP tools and resources are
-- build a FastMCP server in Python
-- connect FastMCP to a SQLite database
-- safely validate database requests before executing SQL
-- expose dynamic schema context through `@mcp.resource(...)`
-- test tool schemas, normal calls, and error responses
-- connect the server to an MCP client such as Claude Code, Codex, or Gemini CLI
-
-## Required Features
-
-### Part 1: MCP Server
-
-Implement a FastMCP server that exposes exactly these tool categories:
-
-1. `search`
-2. `insert`
-3. `aggregate`
-
-Your server may use SQLite for the main implementation. If you want to support PostgreSQL too, design the code so the database layer can be swapped later.
-
-### Part 2: Resource
-
-Expose database schema information as MCP resources:
-
-- one resource for the full database schema
-- one dynamic resource template for a single table schema
-
-Suggested URIs:
+It also exposes two MCP resources:
 
 - `schema://database`
 - `schema://table/{table_name}`
 
-### Part 3: Validation and Error Handling
-
-Your tools must reject unsafe or invalid requests:
-
-- unknown table names
-- unknown column names
-- unsupported filter operators
-- invalid aggregate requests
-- empty inserts
-
-Do not build SQL by blindly concatenating raw user input.
-
-### Part 4: Testing and Verification
-
-Verify all of the following:
-
-1. the server starts correctly
-2. the three tools are discoverable
-3. the schema resource is discoverable
-4. valid tool calls return useful results
-5. invalid tool calls return clear errors
-6. at least one MCP client can connect and use the server
-
-### Part 5: Demo Deliverables
-
-Prepare:
-
-- GitHub repository
-- setup instructions
-- tool descriptions
-- testing steps
-- at least one client configuration example
-- short demo video, around 2 minutes
-
-Inspector screenshots are recommended if you use MCP Inspector.
-
-## Suggested Project Structure
+## Project Structure
 
 ```text
 implementation/
@@ -90,92 +19,304 @@ implementation/
   init_db.py
   mcp_server.py
   verify_server.py
+  start_inspector.ps1
   tests/
     test_server.py
+pseudocode/
+requirements.txt
+README.md
+Rubric.md
+Tips.md
+REPORT.md
 ```
 
-## Recommended Data Model
+## Dataset
 
-Use a small relational dataset so `search`, `insert`, and `aggregate` are easy to demo. Example:
+The seeded SQLite database contains:
 
 - `students`
 - `courses`
 - `enrollments`
 
-## Example Tasks to Demonstrate
+The default database file is [implementation/lab.db](/d:/Lab/Lab26/Day26-Track3-MCP-tool-integration/implementation/lab.db).
 
-- search all students in cohort `A1`
-- insert a new student
-- count rows in a table
-- compute average score by cohort
-- read the full schema resource
-- read `schema://table/students`
-- show an invalid request, such as searching a missing table
+## Setup
 
-## FastMCP and Inspector References
+1. Create and activate a virtual environment.
+2. Install dependencies:
 
-- FastMCP quickstart: https://gofastmcp.com/v2/getting-started/quickstart
-- FastMCP resources: https://gofastmcp.com/v2/servers/resources
-- MCP Inspector: https://modelcontextprotocol.io/docs/tools/inspector
+```powershell
+python -m pip install -r requirements.txt
+```
 
-## Client Setup Notes
+3. Initialize the database:
 
-### Claude Code
+```powershell
+python implementation/mcp_server.py --init-db
+```
 
-Anthropic documents local JSON config and `claude mcp add` flows here:
+## Run The Server
 
-- https://code.claude.com/docs/en/mcp
+Start the MCP server over stdio:
 
-Claude Code supports MCP resources via `@server:resource-uri` references and supports environment variable expansion in `.mcp.json`.
+```powershell
+python implementation/mcp_server.py
+```
+
+Notes:
+
+- `stdio` is the default transport for local classroom demos.
+- You can override the database path with `SQLITE_LAB_DB_PATH` or `--db-path`.
+
+## Tools
+
+### `search`
+
+Supports:
+
+- validated table names
+- validated selected columns
+- safe filters with `=`, `!=`, `>`, `>=`, `<`, `<=`, `like`, `in`
+- ordering
+- limit and offset pagination
+
+Example request body:
+
+```json
+{
+  "table": "students",
+  "filters": [
+    { "column": "cohort", "op": "=", "value": "A1" }
+  ],
+  "columns": ["id", "name", "email"],
+  "order_by": "name",
+  "limit": 10,
+  "offset": 0
+}
+```
+
+### `insert`
+
+Supports inserting one validated row into a known table.
+
+Example request body:
+
+```json
+{
+  "table": "students",
+  "values": {
+    "name": "Eva Hoang",
+    "cohort": "C3",
+    "email": "eva.hoang@example.com",
+    "age": 23
+  }
+}
+```
+
+### `aggregate`
+
+Supported metrics:
+
+- `count`
+- `avg`
+- `sum`
+- `min`
+- `max`
+
+Supports validated `group_by` and optional filters.
+
+Example request body:
+
+```json
+{
+  "table": "enrollments",
+  "metric": "avg",
+  "column": "score",
+  "group_by": "semester"
+}
+```
+
+## Resources
+
+### Full Schema
+
+- URI: `schema://database`
+- Returns the full database schema as formatted JSON
+
+### Single Table Schema
+
+- URI: `schema://table/{table_name}`
+- Example: `schema://table/students`
+
+## Validation And Safety
+
+The server rejects:
+
+- unknown table names
+- unknown column names
+- unsupported filter operators
+- invalid aggregate metrics
+- empty inserts
+- invalid pagination values
+
+All SQL values are passed through SQLite parameter binding. Table and column names are validated against the live schema before any SQL string is assembled.
+
+## Verification
+
+### Automated tests
+
+Run unit tests:
+
+```powershell
+python -m pytest -p no:cacheprovider implementation/tests/test_server.py
+```
+
+### Repeatable smoke verification
+
+Run the local verification script:
+
+```powershell
+python implementation/verify_server.py
+```
+
+This script demonstrates:
+
+- valid `search`
+- valid `insert`
+- valid `aggregate`
+- full schema resource output
+- single table schema output
+- clear error messages for invalid requests
+
+## MCP Inspector
+
+PowerShell helper:
+
+```powershell
+./implementation/start_inspector.ps1
+```
+
+Equivalent manual command:
+
+```powershell
+npx -y @modelcontextprotocol/inspector python implementation/mcp_server.py
+```
+
+Inspector checklist:
+
+- verify `search`, `insert`, and `aggregate` appear
+- verify `schema://database` appears
+- verify `schema://table/students` resolves
+- run one successful tool call
+- run one failing tool call such as an unknown table
+
+## MCP Client Configuration
 
 ### Codex
 
-OpenAI documents Codex MCP setup here:
+Example `~/.codex/config.toml` entry:
 
-- https://developers.openai.com/learn/docs-mcp
+```toml
+[mcp_servers.sqlite_lab]
+command = "python"
+args = ["D:/Lab/Lab26/Day26-Track3-MCP-tool-integration/implementation/mcp_server.py"]
+```
 
-Codex supports MCP server configuration through the CLI and `~/.codex/config.toml`.
+Suggested test prompt:
+
+```text
+Use the sqlite_lab MCP server. Show the A1 students and the average score by semester.
+```
+
+### Claude Code
+
+Example `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "sqlite-lab": {
+      "type": "stdio",
+      "command": "python",
+      "args": [
+        "D:/Lab/Lab26/Day26-Track3-MCP-tool-integration/implementation/mcp_server.py"
+      ],
+      "env": {}
+    }
+  }
+}
+```
 
 ### Gemini CLI
 
-Gemini CLI has a built-in MCP manager. In the verified local workflow, the simplest path is:
+Example command:
 
-```bash
-gemini mcp add sqlite-lab /ABSOLUTE/PATH/TO/python /ABSOLUTE/PATH/TO/implementation/mcp_server.py --description "SQLite lab FastMCP server" --timeout 10000
-gemini mcp list
+```powershell
+gemini mcp add sqlite-lab python D:/Lab/Lab26/Day26-Track3-MCP-tool-integration/implementation/mcp_server.py --description "SQLite lab FastMCP server" --timeout 10000
 ```
 
-Gemini CLI also documents configuration details here:
+Then verify:
 
-- https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md
+```powershell
+gemini mcp list
+gemini --allowed-mcp-server-names sqlite-lab --yolo -p "Use the sqlite-lab MCP server. Count students and show the students in cohort A1."
+```
 
-Expected outcome:
+### OpenAI Agents SDK
 
-- the server appears as `Connected`
-- Gemini can discover `search`, `insert`, and `aggregate`
-- a headless smoke test works with `gemini --allowed-mcp-server-names sqlite-lab --yolo -p "..."`
+OpenAI's official Agents SDK documents local stdio MCP support via `MCPServerStdio`, and OpenAI's Responses models such as GPT-4.1 and GPT-5.5 support MCP according to the official docs:
 
-### Antigravity
+- Agents SDK MCP guide: `https://openai.github.io/openai-agents-python/mcp/`
+- OpenAI MCP/connectors guide: `https://developers.openai.com/api/docs/guides/tools-connectors-mcp`
 
-Antigravity commonly uses an `mcp_config.json` file with a shape similar to Gemini CLI. Verify the current product behavior in your installed version before grading against exact UI steps.
+Install the SDK if needed:
 
-## Deliverable Checklist
+```powershell
+python -m pip install openai-agents
+```
 
-- working FastMCP server
-- SQLite database and seed data
-- `search`, `insert`, `aggregate` tools
-- schema resource and schema resource template
-- verification steps
-- automated tests or repeatable verification script
-- client configuration example
-- README with setup and demo steps
-- Inspector startup command or helper script
-- at least one verified Gemini CLI or Claude/Codex client test
+Run a local MCP wiring probe without calling the OpenAI API:
 
-## Bonus
+```powershell
+python implementation/openai_agents_client.py --probe-only --json
+```
 
-Optional bonus:
+Run a real OpenAI agent call after setting `OPENAI_API_KEY`:
 
-- add authentication for SSE or HTTP transport
-- support both SQLite and PostgreSQL with the same MCP surface
-- add richer output annotations or pagination
+```powershell
+$env:OPENAI_API_KEY = "sk-..."
+python implementation/openai_agents_client.py --model gpt-4o-mini --mode orchestrated
+```
+
+Recommended modes:
+
+- `--mode orchestrated`: the client fetches data from the MCP server through the OpenAI Agents SDK, then asks the OpenAI model to summarize the trusted MCP results. This is the most reliable option for smaller models such as `gpt-4o-mini`.
+- `--mode agentic`: the model calls MCP tools directly through the Agents SDK. This is better suited to stronger MCP-capable models.
+
+The client script always starts the local MCP server as a subprocess through `MCPServerStdio`.
+
+## Demo Flow Suggestion
+
+Use this order for a short demo video or live check:
+
+1. Run `python implementation/mcp_server.py --init-db`
+2. Start Inspector with `./implementation/start_inspector.ps1`
+3. Show tool discovery
+4. Call `search` on `students`
+5. Call `insert` to add a student
+6. Call `aggregate` on `enrollments`
+7. Open `schema://database`
+8. Open `schema://table/students`
+9. Show one failing request such as `table = "hackers"`
+
+## Files To Highlight In Submission
+
+- [implementation/mcp_server.py](/d:/Lab/Lab26/Day26-Track3-MCP-tool-integration/implementation/mcp_server.py)
+- [implementation/db.py](/d:/Lab/Lab26/Day26-Track3-MCP-tool-integration/implementation/db.py)
+- [implementation/init_db.py](/d:/Lab/Lab26/Day26-Track3-MCP-tool-integration/implementation/init_db.py)
+- [implementation/verify_server.py](/d:/Lab/Lab26/Day26-Track3-MCP-tool-integration/implementation/verify_server.py)
+- [implementation/tests/test_server.py](/d:/Lab/Lab26/Day26-Track3-MCP-tool-integration/implementation/tests/test_server.py)
+
+## Remaining Manual Deliverable
+
+The only thing not produced inside this repo is the short demo video or screenshots. Everything else needed for the lab submission is now scaffolded and documented.

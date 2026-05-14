@@ -1,0 +1,6 @@
+implementation/*.db
+implementation/*.db-journal
+implementation/write_test.txt
+__pycache__/
+.pytest_cache/
+.env
